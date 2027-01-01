@@ -1,0 +1,14 @@
+{% extends "mail/base_text.txt" %}
+
+{% block content %}
+Datenlöschung abgeschlossen
+
+Hallo {{ customer.contact_name }},
+
+Ihre Zenico-Instanz {{ instance.display_name }} ({{ instance.fqdn }}) wurde deaktiviert und alle Daten wurden gelöscht.
+
+Vielen Dank, dass Sie Zenico genutzt haben. Bei Fragen erreichen Sie uns unter billing@zenico.app.
+
+Mit freundlichen Grüßen
+Ihr {{ mail_from_name }}-Team
+{% endblock %}

@@ -1,4 +1,6 @@
-from django.contrib import admin
+from django.contrib import admin, messages
+
+from . import cancellation
 from .models import Instance, UserLicense, AITokenUsage, InstanceHeartbeat
 
 
@@ -31,10 +33,15 @@ class InstanceAdmin(admin.ModelAdmin):
         'id',
         'api_key',
         'claimed_at',
+        'deletion_warning_sent_at',
+        'deprovision_claimed_at',
+        'deprovisioned_at',
+        'deprovision_error',
         'created_at',
         'updated_at',
         'fqdn',
     ]
+    actions = ['revoke_cancellation', 'retry_deprovisioning']
 
     fieldsets = [
         ('Basic Information', {
@@ -85,6 +92,19 @@ class InstanceAdmin(admin.ModelAdmin):
             ],
             'classes': ['collapse'],
         }),
+        ('Kündigung & Abbau', {
+            'fields': [
+                'cancelled_at',
+                'cancelled_reason',
+                'cancelled_reason_text',
+                'cancelled_missing_feature',
+                'deletion_warning_sent_at',
+                'deprovision_claimed_at',
+                'deprovision_error',
+                'deprovisioned_at',
+            ],
+            'classes': ['collapse'],
+        }),
         ('Timestamps', {
             'fields': ['created_at', 'updated_at'],
             'classes': ['collapse'],
@@ -99,6 +119,34 @@ class InstanceAdmin(admin.ModelAdmin):
         if obj:  # Editing existing object
             readonly.extend(['slug', 'is_master', 'customer', 'subscription'])
         return readonly
+
+    @admin.action(description='Kündigung zurücknehmen (Instanz wieder aktiv)')
+    def revoke_cancellation(self, request, queryset):
+        # Ab 'deprovisioning' kann der Agent bereits löschen, dann ist es zu spät.
+        instances = queryset.filter(
+            cancelled_at__isnull=False, status__in=['active', 'suspended', 'read_only'],
+        )
+        count = 0
+        for instance in instances:
+            cancellation.revoke_cancellation(instance)
+            count += 1
+        skipped = queryset.count() - count
+        self.message_user(
+            request,
+            f'{count} Kündigung(en) zurückgenommen, {skipped} übersprungen. '
+            f'Das Abo in Stripe wird dadurch nicht reaktiviert.',
+            messages.WARNING if skipped else messages.SUCCESS,
+        )
+
+    @admin.action(description='Abbau erneut anstoßen (löscht Kundendaten endgültig)')
+    def retry_deprovisioning(self, request, queryset):
+        # Auch hängende Abbauten: der Agent wurde nach dem Claim beendet.
+        instances = queryset.filter(status__in=['deprovision_failed', 'deprovisioning'])
+        count = 0
+        for instance in instances:
+            cancellation.request_deprovisioning(instance)
+            count += 1
+        self.message_user(request, f'{count} Abbau(ten) erneut angestoßen.')
 
     def fqdn(self, obj):
         """Display the computed FQDN in the admin."""

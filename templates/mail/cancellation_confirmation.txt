@@ -1,0 +1,22 @@
+{% extends "mail/base_text.txt" %}
+
+{% block content %}
+Kündigung Ihrer Zenico-Subscription
+
+Hallo {{ customer.contact_name }},
+
+wir haben Ihre Kündigung für die Zenico-Instanz {{ instance.display_name }} ({{ instance.fqdn }}) erhalten.
+
+Ihre Subscription endet am: {{ cancelled_at|date:"d.m.Y" }}
+
+Bis zu diesem Datum können Sie Zenico weiterhin vollumfänglich nutzen. Danach wird Ihre Instanz in den Read-Only-Modus versetzt.
+
+Was passiert danach?
+- 75 Tage nach dem Ende: Sie erhalten eine Erinnerung, dass Ihre Daten in 15 Tagen gelöscht werden.
+- 90 Tage nach dem Ende: Ihre Daten werden vollständig gelöscht.
+
+Falls Sie doch nicht kündigen möchten, kontaktieren Sie uns bitte innerhalb dieser 90 Tage unter billing@zenico.app.
+
+Mit freundlichen Grüßen
+Ihr {{ mail_from_name }}-Team
+{% endblock %}

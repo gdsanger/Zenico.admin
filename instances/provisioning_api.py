@@ -12,6 +12,8 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.services.audit import AuditAction, AuditService
+from instances import cancellation
 from instances.models import Instance
 from instances.provisioning_permissions import IsProvisioningAgent
 from instances.services import send_instance_ready_mail
@@ -179,3 +181,156 @@ class FailInstanceView(APIView):
             instance.provisioning_error,
         )
         return Response({'status': 'failed'})
+
+
+def _deprovision_payload(instance):
+    return {
+        'id': str(instance.id),
+        'slug': instance.slug,
+        'customer_slug': instance.customer.slug,
+        'fqdn': instance.fqdn,
+    }
+
+
+def _not_found():
+    return Response({'error': 'Instance not found.'}, status=status.HTTP_404_NOT_FOUND)
+
+
+def _audit_deprovision(instance, action, note):
+    AuditService.log(
+        action=action,
+        resource_type='Instance',
+        resource_id=str(instance.id),
+        customer=instance.customer,
+        instance_id=instance.id,
+        before={'status': 'deprovisioning'},
+        after={'status': instance.status},
+        note=note,
+    )
+
+
+class ToDeprovisionInstancesView(APIView):
+    """
+    GET /api/instances/to-deprovision/
+
+    Returns all instances released for deletion:
+    status='deprovisioning' AND deprovision_claimed_at IS NULL.
+    """
+
+    authentication_classes = []
+    permission_classes = [IsProvisioningAgent]
+
+    def get(self, request):
+        instances = (
+            Instance.objects
+            .filter(status='deprovisioning', deprovision_claimed_at__isnull=True)
+            .select_related('customer')
+        )
+        return Response([_deprovision_payload(i) for i in instances])
+
+
+class ClaimDeprovisionView(APIView):
+    """
+    POST /api/instances/{id}/claim-deprovision/
+
+    Atomically marks a released instance as claimed for teardown.
+    Returns 409 if already claimed or not released for deletion.
+    """
+
+    authentication_classes = []
+    permission_classes = [IsProvisioningAgent]
+
+    def post(self, request, instance_id):
+        updated = Instance.objects.filter(
+            pk=instance_id,
+            status='deprovisioning',
+            deprovision_claimed_at__isnull=True,
+        ).update(deprovision_claimed_at=timezone.now())
+
+        instance = Instance.objects.select_related('customer').filter(pk=instance_id).first()
+        if instance is None:
+            return _not_found()
+        if updated == 0:
+            return Response(
+                {'error': 'Instance already claimed or not released for deletion.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        logger.info('Provisioning agent claimed instance %s for teardown', instance_id)
+        return Response(_deprovision_payload(instance))
+
+
+class _FinishDeprovisionView(APIView):
+    """Base for the two result endpoints: only a claimed teardown can be finished."""
+
+    authentication_classes = []
+    permission_classes = [IsProvisioningAgent]
+    new_status = None
+
+    def get_changes(self, request):
+        raise NotImplementedError
+
+    def on_finished(self, instance):
+        raise NotImplementedError
+
+    def post(self, request, instance_id):
+        # Bedingtes UPDATE, damit eine wiederholte Meldung keine zweite Mail auslöst
+        updated = Instance.objects.filter(
+            pk=instance_id,
+            status='deprovisioning',
+            deprovision_claimed_at__isnull=False,
+        ).update(status=self.new_status, updated_at=timezone.now(), **self.get_changes(request))
+
+        instance = Instance.objects.select_related('customer').filter(pk=instance_id).first()
+        if instance is None:
+            return _not_found()
+        if updated == 0:
+            return Response(
+                {'error': 'Instance is not in a claimed teardown.', 'status': instance.status},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        self.on_finished(instance)
+        return Response({'status': instance.status})
+
+
+class DeprovisionedView(_FinishDeprovisionView):
+    """
+    POST /api/instances/{id}/deprovisioned/
+
+    The agent has removed containers, volumes, proxy host and directory.
+    Only now is the customer told that the data is gone.
+    """
+
+    new_status = 'deprovisioned'
+
+    def get_changes(self, request):
+        return {'deprovisioned_at': timezone.now(), 'deprovision_error': ''}
+
+    def on_finished(self, instance):
+        logger.info('Instance %s deprovisioned', instance.id)
+        _audit_deprovision(instance, AuditAction.INSTANCE_DEPROVISIONED, 'Teardown completed by agent')
+        cancellation.send_deletion_completed(instance)
+
+
+class DeprovisionFailedView(_FinishDeprovisionView):
+    """
+    POST /api/instances/{id}/deprovision-failed/
+
+    Request body: { "error_message": "..." }
+
+    The teardown is not repeated automatically. An admin restarts it with the
+    action "Abbau erneut anstoßen".
+    """
+
+    new_status = 'deprovision_failed'
+
+    def get_changes(self, request):
+        return {'deprovision_error': request.data.get('error_message', '')}
+
+    def on_finished(self, instance):
+        logger.error('Teardown of instance %s failed: %s', instance.id, instance.deprovision_error)
+        _audit_deprovision(
+            instance, AuditAction.INSTANCE_DEPROVISION_FAILED, instance.deprovision_error,
+        )
+        cancellation.notify_admin_deprovision_failed(instance)

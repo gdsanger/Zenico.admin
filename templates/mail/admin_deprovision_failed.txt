@@ -1,0 +1,12 @@
+{% extends "mail/base_text.txt" %}
+
+{% block content %}
+Abbau fehlgeschlagen: {{ instance.fqdn }}
+
+Der Provisioner konnte die Instanz von {{ customer.company_name }} nicht vollständig löschen.
+
+Fehler: {{ error }}
+
+Bitte Ursache beheben und in der Instanzliste die Aktion "Abbau erneut anstoßen" ausführen:
+{{ admin_base_url }}/admin/instances/instance/{{ instance.id }}/change/
+{% endblock %}

@@ -26,6 +26,9 @@ def status_badge(status):
         'paused': 'warning',
         # Instance statuses
         'provisioning': 'info',
+        'read_only': 'warning',
+        'deprovisioning': 'warning',
+        'deprovision_failed': 'danger',
         'deprovisioned': 'secondary',
         # Invoice statuses
         'draft': 'secondary',

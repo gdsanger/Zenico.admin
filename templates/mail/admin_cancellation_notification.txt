@@ -1,0 +1,13 @@
+{% extends "mail/base_text.txt" %}
+
+{% block content %}
+Kündigung: {{ customer.company_name }} ({{ customer.slug }})
+
+Instanz: {{ instance.display_name }} ({{ instance.fqdn }})
+Kontakt: {{ customer.contact_email }}
+Kategorie: {{ reason_category }}
+{% if reason_text %}Begründung: {{ reason_text }}
+{% endif %}{% if missing_feature %}Fehlendes Feature: {{ missing_feature }}
+{% endif %}
+{{ admin_base_url }}/admin/customers/customer/{{ customer.id }}/change/
+{% endblock %}

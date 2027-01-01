@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 
 from instances.authentication import ApiKeyAuthentication
+from instances.cancellation import notify_admin_cancellation, send_cancellation_confirmation
 from instances.models import Instance, UserLicense
 from customers.models import Subscription
 from core.services.stripe import (
@@ -25,7 +26,6 @@ from core.services.stripe import (
     get_stripe_subscription_period_end,
 )
 from core.services.audit import AuditService, AuditAction
-from core.services.mail import MailService
 from billing.stripe_helpers import _cancel_ai_addon_stripe
 
 logger = logging.getLogger(__name__)
@@ -396,63 +396,6 @@ def _cancel_stripe_subscription(instance):
         raise
 
 
-def _send_cancellation_confirmation(instance, cancelled_at):
-    """
-    Send cancellation confirmation email to customer.
-
-    Args:
-        instance: Instance object
-        cancelled_at: Date when subscription ends
-    """
-    customer = instance.customer
-
-    try:
-        MailService.send_template(
-            to=customer.billing_email,
-            subject='Zenico Subscription Cancellation Confirmed',
-            template_name='mail/cancellation_confirmation',
-            context={
-                'customer': customer,
-                'instance': instance,
-                'cancelled_at': cancelled_at,
-            }
-        )
-    except Exception as e:
-        logger.error(f'Failed to send cancellation confirmation to {customer.billing_email}: {e}')
-
-
-def _notify_admin_cancellation(instance, reason_category, reason_text, missing_feature):
-    """
-    Notify admin team of cancellation.
-
-    Args:
-        instance: Instance object
-        reason_category: Cancellation reason category
-        reason_text: Free text reason
-        missing_feature: Missing feature (if applicable)
-    """
-    customer = instance.customer
-
-    try:
-        # Send email to admin team
-        admin_email = 'admin@zenico.app'  # Configure in settings
-
-        MailService.send_template(
-            to=admin_email,
-            subject=f'Cancellation: {customer.company_name} ({customer.slug})',
-            template_name='mail/admin_cancellation_notification',
-            context={
-                'customer': customer,
-                'instance': instance,
-                'reason_category': reason_category,
-                'reason_text': reason_text,
-                'missing_feature': missing_feature,
-            }
-        )
-    except Exception as e:
-        logger.error(f'Failed to notify admin of cancellation for {customer.slug}: {e}')
-
-
 def _create_billing_portal_url(instance):
     """
     Generate Stripe Billing Portal URL.
@@ -734,10 +677,10 @@ class CancelSubscriptionView(APIView):
             ])
 
             # Send confirmation email
-            _send_cancellation_confirmation(instance, cancelled_at)
+            send_cancellation_confirmation(instance, cancelled_at)
 
             # Notify admin
-            _notify_admin_cancellation(instance, reason_category, reason_text, missing_feature)
+            notify_admin_cancellation(instance, reason_category, reason_text, missing_feature)
 
             return Response({
                 'success': True,
