@@ -2,7 +2,7 @@
 
 {% block content %}
 <h1 style="color:#D9534F;font-size:24px;margin:0 0 20px 0;font-family:Arial,Helvetica,sans-serif;">
-  ⚠️ Datenlöschung in 15 Tagen
+  ⚠️ Datenlöschung in {{ days_remaining }} Tagen
 </h1>
 
 <p style="margin:0 0 15px 0;">Hallo {{ customer.contact_name }},</p>
@@ -12,7 +12,7 @@
 </p>
 
 <p style="margin:0 0 15px 0;">
-  Ihre Instanz <strong>{{ instance.display_name }}</strong> ({{ instance.fqdn }}) befindet sich seit 75 Tagen im Read-Only-Modus.
+  Ihre Instanz <strong>{{ instance.display_name }}</strong> ({{ instance.fqdn }}) befindet sich nach Ihrer Kündigung im Read-Only-Modus.
 </p>
 
 <p style="margin:0 0 15px 0;">
@@ -25,7 +25,7 @@
 
 <p style="margin:0 0 15px 0;">
   <strong>Option 1: Subscription reaktivieren</strong><br>
-  Kontaktieren Sie uns unter {{ mail_from_address }} um Ihre Subscription zu reaktivieren und Ihre Daten zu behalten.
+  Kontaktieren Sie uns unter billing@zenico.app um Ihre Subscription zu reaktivieren und Ihre Daten zu behalten.
 </p>
 
 <p style="margin:0 0 15px 0;">

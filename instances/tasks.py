@@ -3,11 +3,12 @@ Celery tasks for the instances app.
 """
 
 import logging
-from datetime import date, timedelta
+from datetime import timedelta
 from celery import shared_task
 from django.db.models import Count
+from django.utils import timezone
+from instances import cancellation
 from instances.models import InstanceHeartbeat, Instance
-from core.services.mail import MailService
 
 logger = logging.getLogger(__name__)
 
@@ -62,62 +63,57 @@ def process_cancellations():
     """
     Process cancelled instances daily at 06:00 UTC.
 
-    Actions:
-    1. Instances whose subscription ends today → set status to 'read_only'
-    2. Instances 75 days after cancellation → send deletion warning email
-    3. Instances 90 days after cancellation → archive and delete data
+    1. Subscription has ended -> read_only
+    2. 75 days after the end -> deletion warning, sent once
+    3. 90 days after the end and at least 15 days after the warning
+       -> deprovisioning, the agent deletes the data
+
+    All steps use "on or before" dates, so a missed run is caught up the next day.
     """
     logger.info('Starting process_cancellations task')
-    today = date.today()
-
-    # 1. Instances whose subscription ends today → read_only mode
-    instances_ending_today = Instance.objects.filter(
-        cancelled_at=today,
-        status='active'
-    )
+    today = timezone.now().date()
+    instances = Instance.objects.select_related('customer', 'subscription')
 
     read_only_count = 0
-    for instance in instances_ending_today:
-        instance.status = 'read_only'
-        instance.save(update_fields=['status', 'updated_at'])
-
-        # Send read-only notification
-        _send_read_only_notification(instance)
-
+    for instance in instances.filter(
+        cancelled_at__lte=today,
+        status__in=['active', 'suspended'],
+    ):
+        cancellation.start_read_only(instance)
         logger.info(f'Set instance {instance.fqdn} to read_only mode')
         read_only_count += 1
 
-    # 2. 75 days after cancellation → deletion warning
-    warning_date = today - timedelta(days=75)
-    instances_75_days = Instance.objects.filter(
-        cancelled_at=warning_date,
-        status='read_only'
-    )
-
     warning_count = 0
-    for instance in instances_75_days:
-        _send_deletion_warning(instance)
-        logger.info(f'Sent deletion warning to {instance.customer.billing_email} for {instance.fqdn}')
-        warning_count += 1
-
-    # 3. 90 days after cancellation → archive and delete
-    deletion_date = today - timedelta(days=90)
-    instances_90_days = Instance.objects.filter(
-        cancelled_at=deletion_date,
-        status='read_only'
-    )
+    for instance in instances.filter(
+        cancelled_at__lte=today - timedelta(days=cancellation.WARNING_AFTER_DAYS),
+        status='read_only',
+        deletion_warning_sent_at__isnull=True,
+    ):
+        if _skip_live_subscription(instance):
+            continue
+        if cancellation.send_deletion_warning(instance, today):
+            logger.info(f'Sent deletion warning for {instance.fqdn}')
+            warning_count += 1
+        else:
+            logger.error(f'Deletion warning for {instance.fqdn} not sent, retrying tomorrow')
 
     deleted_count = 0
-    for instance in instances_90_days:
-        _archive_and_delete(instance)
-        logger.info(f'Archived and deleted instance {instance.fqdn}')
+    for instance in instances.filter(
+        cancelled_at__lte=today - timedelta(days=cancellation.RETENTION_DAYS),
+        status='read_only',
+        deletion_warning_sent_at__date__lte=today - timedelta(days=cancellation.WARNING_NOTICE_DAYS),
+    ):
+        if _skip_live_subscription(instance):
+            continue
+        cancellation.request_deprovisioning(instance)
+        logger.info(f'Requested deprovisioning of {instance.fqdn}')
         deleted_count += 1
 
     logger.info(
         f'Cancellation processing completed: '
         f'{read_only_count} set to read-only, '
         f'{warning_count} warnings sent, '
-        f'{deleted_count} deleted'
+        f'{deleted_count} handed over for deletion'
     )
 
     return {
@@ -127,84 +123,12 @@ def process_cancellations():
     }
 
 
-def _send_read_only_notification(instance):
-    """
-    Send email notification that instance is now in read-only mode.
-
-    Args:
-        instance: Instance object
-    """
-    customer = instance.customer
-
-    try:
-        MailService.send_template(
-            to=customer.billing_email,
-            subject='Zenico Instance Now in Read-Only Mode',
-            template_name='mail/read_only_notification',
-            context={
-                'customer': customer,
-                'instance': instance,
-                'reactivation_deadline': instance.cancelled_at + timedelta(days=90),
-            }
-        )
-    except Exception as e:
-        logger.error(f'Failed to send read-only notification to {customer.billing_email}: {e}')
-
-
-def _send_deletion_warning(instance):
-    """
-    Send warning email 75 days after cancellation (15 days before deletion).
-
-    Args:
-        instance: Instance object
-    """
-    customer = instance.customer
-    deletion_date = instance.cancelled_at + timedelta(days=90)
-
-    try:
-        MailService.send_template(
-            to=customer.billing_email,
-            subject='Zenico Data Deletion Warning - 15 Days Remaining',
-            template_name='mail/deletion_warning',
-            context={
-                'customer': customer,
-                'instance': instance,
-                'deletion_date': deletion_date,
-                'days_remaining': 15,
-            }
-        )
-    except Exception as e:
-        logger.error(f'Failed to send deletion warning to {customer.billing_email}: {e}')
-
-
-def _archive_and_delete(instance):
-    """
-    Archive instance data and mark as deprovisioned.
-
-    Args:
-        instance: Instance object
-    """
-    # In a production environment, you would:
-    # 1. Create a backup/archive of the instance data
-    # 2. Store it securely for compliance purposes
-    # 3. Delete the actual data from production systems
-
-    # For now, we'll just mark the instance as deprovisioned
-    instance.status = 'deprovisioned'
-    instance.save(update_fields=['status', 'updated_at'])
-
-    # Send final notification
-    customer = instance.customer
-    try:
-        MailService.send_template(
-            to=customer.billing_email,
-            subject='Zenico Data Deletion Completed',
-            template_name='mail/deletion_completed',
-            context={
-                'customer': customer,
-                'instance': instance,
-            }
-        )
-    except Exception as e:
-        logger.error(f'Failed to send deletion confirmation to {customer.billing_email}: {e}')
-
+def _skip_live_subscription(instance):
+    """Never warn about or delete an instance of a customer with a live subscription."""
+    if not cancellation.has_live_subscription(instance):
+        return False
+    logger.error(
+        f'Instance {instance.fqdn} is cancelled but the customer still has a live '
+        f'subscription. Deletion is on hold, please check.'
+    )
+    return True

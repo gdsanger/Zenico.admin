@@ -21,6 +21,7 @@ import stripe
 from billing.models import StripeEvent
 from customers.models import Customer, Subscription
 from customers.services import CustomerService
+from instances.cancellation import start_read_only
 from instances.models import Instance
 from orders.models import Order
 from core.services.audit import AuditService, AuditAction
@@ -516,12 +517,21 @@ class StripeWebhookHandler:
         subscription.save()
 
         # Suspend all active instances
-        active_instances = Instance.objects.filter(
+        active_instances = list(Instance.objects.filter(
             customer=subscription.customer,
             status='active'
-        )
+        ))
 
         for instance in active_instances:
+            # Gekündigt: Read-Only mit Löschung nach 90 Tagen. Ohne Kündigung
+            # (z. B. Zahlungsausfall) nur sperren, es wird nichts gelöscht.
+            if instance.cancelled_at or subscription.cancelled_at:
+                if not instance.cancelled_at:
+                    instance.cancelled_at = subscription.cancelled_at.date()
+                    instance.save(update_fields=['cancelled_at', 'updated_at'])
+                start_read_only(instance)
+                continue
+
             instance.status = 'suspended'
             instance.save()
 
@@ -538,7 +548,7 @@ class StripeWebhookHandler:
 
             logger.info(f'Suspended instance {instance.slug} due to subscription cancellation')
 
-        logger.info(f'Subscription {stripe_subscription_id} cancelled, suspended {active_instances.count()} instances')
+        logger.info(f'Subscription {stripe_subscription_id} cancelled, processed {len(active_instances)} instances')
 
     @classmethod
     def _handle_subscription_trial_will_end(cls, event: stripe.Event, db_event: StripeEvent) -> None:

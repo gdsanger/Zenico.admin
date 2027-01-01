@@ -1,0 +1,16 @@
+{% extends "mail/base_text.txt" %}
+
+{% block content %}
+Zenico-Instanz im Read-Only-Modus
+
+Hallo {{ customer.contact_name }},
+
+Ihre Zenico-Instanz {{ instance.display_name }} ({{ instance.fqdn }}) wurde heute in den Read-Only-Modus versetzt.
+
+Löschung Ihrer Daten am: {{ deletion_date|date:"d.m.Y" }}
+
+Möchten Sie Ihre Subscription reaktivieren? Kontaktieren Sie uns unter billing@zenico.app.
+
+Mit freundlichen Grüßen
+Ihr {{ mail_from_name }}-Team
+{% endblock %}

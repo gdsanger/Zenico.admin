@@ -1,0 +1,19 @@
+{% extends "mail/base_text.txt" %}
+
+{% block content %}
+Datenlöschung in {{ days_remaining }} Tagen
+
+Hallo {{ customer.contact_name }},
+
+Ihre Zenico-Daten werden in {{ days_remaining }} Tagen unwiderruflich gelöscht.
+
+Instanz: {{ instance.display_name }} ({{ instance.fqdn }})
+Endgültige Löschung am: {{ deletion_date|date:"d.m.Y" }}
+
+Möchten Sie Ihre Daten behalten oder exportieren? Kontaktieren Sie uns bitte umgehend unter billing@zenico.app.
+
+Nach der Löschung können Ihre Daten nicht wiederhergestellt werden.
+
+Mit freundlichen Grüßen
+Ihr {{ mail_from_name }}-Team
+{% endblock %}

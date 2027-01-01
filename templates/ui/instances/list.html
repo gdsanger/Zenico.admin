@@ -29,6 +29,21 @@
             </a>
         </li>
         <li class="nav-item">
+            <a class="nav-link {% if current_status == 'read_only' %}active{% endif %}" href="?status=read_only">
+                Read-Only
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if current_status == 'deprovisioning' %}active{% endif %}" href="?status=deprovisioning">
+                Im Abbau
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if current_status == 'deprovision_failed' %}active{% endif %}" href="?status=deprovision_failed">
+                Abbau fehlgeschlagen
+            </a>
+        </li>
+        <li class="nav-item">
             <a class="nav-link {% if current_status == 'deprovisioned' %}active{% endif %}" href="?status=deprovisioned">
                 Deprovisioniert
             </a>

@@ -1,0 +1,18 @@
+{% extends "mail/base.html" %}
+
+{% block content %}
+<h1 style="color:#D9534F;font-size:24px;margin:0 0 20px 0;font-family:Arial,Helvetica,sans-serif;">
+  Abbau fehlgeschlagen: {{ instance.fqdn }}
+</h1>
+
+<p style="margin:0 0 15px 0;">
+  Der Provisioner konnte die Instanz von <strong>{{ customer.company_name }}</strong> nicht vollständig löschen.
+</p>
+
+<p style="margin:0 0 15px 0;"><strong>Fehler:</strong> {{ error }}</p>
+
+<p style="margin:0 0 15px 0;">
+  Bitte Ursache beheben und in der Instanzliste die Aktion „Abbau erneut anstoßen“ ausführen:
+  <a href="{{ admin_base_url }}/admin/instances/instance/{{ instance.id }}/change/">Instanz ansehen</a>
+</p>
+{% endblock %}

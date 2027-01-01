@@ -53,6 +53,9 @@ class Instance(models.Model):
         ('provisioning', 'Provisioning'),
         ('active', 'Active'),
         ('suspended', 'Suspended'),
+        ('read_only', 'Read-only'),
+        ('deprovisioning', 'Deprovisioning'),
+        ('deprovision_failed', 'Deprovision failed'),
         ('deprovisioned', 'Deprovisioned'),
         ('failed', 'Failed'),
     ]
@@ -190,6 +193,29 @@ class Instance(models.Model):
         blank=True,
         verbose_name='missing feature',
         help_text='Specific feature that was missing (if reason=missing_feature)'
+    )
+    deletion_warning_sent_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='deletion warning sent at',
+        help_text='Zeitpunkt der Löschwarnung. Ohne sie wird nicht gelöscht.'
+    )
+    deprovision_claimed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='deprovision claimed at',
+        help_text='Zeitpunkt, an dem der Provisioning-Agent den Abbau übernommen hat'
+    )
+    deprovisioned_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='deprovisioned at',
+        help_text='Zeitpunkt, an dem der Agent den vollständigen Abbau gemeldet hat'
+    )
+    deprovision_error = models.TextField(
+        blank=True,
+        verbose_name='deprovision error',
+        help_text='Letzte Fehlermeldung, falls status=deprovision_failed'
     )
     claimed_at = models.DateTimeField(
         null=True,

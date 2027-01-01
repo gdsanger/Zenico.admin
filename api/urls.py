@@ -15,6 +15,10 @@ from instances.provisioning_api import (
     ClaimInstanceView,
     CompleteInstanceView,
     FailInstanceView,
+    ToDeprovisionInstancesView,
+    ClaimDeprovisionView,
+    DeprovisionedView,
+    DeprovisionFailedView,
 )
 
 app_name = 'api'
@@ -41,6 +45,10 @@ urlpatterns = [
     path('instances/<uuid:instance_id>/claim/', ClaimInstanceView.as_view(), name='provisioning-claim'),
     path('instances/<uuid:instance_id>/complete/', CompleteInstanceView.as_view(), name='provisioning-complete'),
     path('instances/<uuid:instance_id>/fail/', FailInstanceView.as_view(), name='provisioning-fail'),
+    path('instances/to-deprovision/', ToDeprovisionInstancesView.as_view(), name='provisioning-to-deprovision'),
+    path('instances/<uuid:instance_id>/claim-deprovision/', ClaimDeprovisionView.as_view(), name='provisioning-claim-deprovision'),
+    path('instances/<uuid:instance_id>/deprovisioned/', DeprovisionedView.as_view(), name='provisioning-deprovisioned'),
+    path('instances/<uuid:instance_id>/deprovision-failed/', DeprovisionFailedView.as_view(), name='provisioning-deprovision-failed'),
 
     # AI Proxy API (requires API key authentication)
     path('ai/', include('ai.urls')),

@@ -618,8 +618,8 @@ class SubscriptionAPITestCase(TestCase):
         self.assertEqual(response.json()['error'], 'KI-Addon ist nicht aktiv.')
 
     @patch('instances.subscription_api._cancel_stripe_subscription')
-    @patch('instances.subscription_api._send_cancellation_confirmation')
-    @patch('instances.subscription_api._notify_admin_cancellation')
+    @patch('instances.subscription_api.send_cancellation_confirmation')
+    @patch('instances.subscription_api.notify_admin_cancellation')
     def test_cancel_subscription(self, mock_notify, mock_confirm, mock_cancel):
         """Test POST /api/instance/subscription/cancel/ endpoint."""
         cancelled_date = date.today() + timedelta(days=30)
@@ -716,7 +716,7 @@ class CancellationTaskTestCase(TestCase):
             instance_seats_total=1
         )
 
-    @patch('instances.tasks._send_read_only_notification')
+    @patch('instances.cancellation.send_read_only_notification')
     def test_process_cancellation_to_read_only(self, mock_notify):
         """Test instance transitions to read_only on cancellation date."""
         from instances.tasks import process_cancellations
@@ -742,7 +742,7 @@ class CancellationTaskTestCase(TestCase):
         self.assertEqual(result['read_only_count'], 1)
         mock_notify.assert_called_once()
 
-    @patch('instances.tasks._send_deletion_warning')
+    @patch('instances.cancellation.MailService.send_template', return_value=True)
     def test_process_cancellation_75_day_warning(self, mock_warning):
         """Test deletion warning is sent after 75 days."""
         from instances.tasks import process_cancellations
@@ -759,14 +759,15 @@ class CancellationTaskTestCase(TestCase):
             cancelled_at=date.today() - timedelta(days=75)
         )
 
+        Subscription.objects.update(stripe_status='canceled')
+
         # Run task
         result = process_cancellations()
 
         self.assertEqual(result['warning_count'], 1)
         mock_warning.assert_called_once()
 
-    @patch('instances.tasks._archive_and_delete')
-    def test_process_cancellation_90_day_deletion(self, mock_delete):
+    def test_process_cancellation_90_day_deletion(self):
         """Test instance is deleted after 90 days."""
         from instances.tasks import process_cancellations
 
@@ -779,11 +780,15 @@ class CancellationTaskTestCase(TestCase):
             is_master=True,
             user_seats=5,
             status='read_only',
-            cancelled_at=date.today() - timedelta(days=90)
+            cancelled_at=date.today() - timedelta(days=90),
+            deletion_warning_sent_at=timezone.now() - timedelta(days=15),
         )
+
+        Subscription.objects.update(stripe_status='canceled')
 
         # Run task
         result = process_cancellations()
 
         self.assertEqual(result['deleted_count'], 1)
-        mock_delete.assert_called_once()
+        instance.refresh_from_db()
+        self.assertEqual(instance.status, 'deprovisioning')
