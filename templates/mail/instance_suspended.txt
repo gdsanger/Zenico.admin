@@ -13,7 +13,7 @@ WARNUNG: Ihre Instanz ist aktuell nicht erreichbar.
 Um die Instanz wieder zu aktivieren, klären Sie bitte die offenen Zahlungen.
 ────────────────────────────────────────────────────────
 
-Ihre Daten bleiben für 30 TAGE gespeichert. Danach werden sie unwiderruflich gelöscht.
+Ihre Daten bleiben für 90 TAGE gespeichert. Danach werden sie unwiderruflich gelöscht.
 
 Zahlung klären: {{ payment_url }}
 
